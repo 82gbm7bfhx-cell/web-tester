@@ -575,28 +575,38 @@
       </div>
       
       <!-- Account Page -->
-      <div id="account-page" class="controls hidden">
-        <h2>Your Account</h2>
-        <div id="account-info"></div>
-        <form id="account-form" class="hidden">
-          <div class="form-group">
-            <label for="account-name">Full Name</label>
-            <input id="account-name" type="text" required placeholder="Enter your full name">
-          </div>
-          <div class="form-group hidden" id="account-industry-group">
-            <label for="account-industry">Industry</label>
-            <input id="account-industry" type="text" placeholder="Enter your industry (optional)">
-          </div>
-          <div class="form-group">
-            <label for="account-product">Product Name</label>
-            <input id="account-product" type="text" required placeholder="Enter product name (e.g., lip gloss, phone)">
-          </div>
-          <button type="submit" class="btn">Update Profile</button>
-          <button type="button" id="cancel-edit" class="btn btn-secondary">Cancel</button>
-          <div id="account-msg" class="message" style="display: none;"></div>
-        </form>
-        <button id="edit-account-btn" class="btn">Edit Profile</button>
-      </div>
+      <div id="create-account-page" class="controls hidden">
+  <h2>Template Management</h2>
+  <form id="create-account-form">
+    <div class="form-group">
+      <label for="industry-name">Industry Name</label>
+      <input id="industry-name" type="text" required placeholder="Enter industry name (e.g., Class A)">
+    </div>
+    <div class="form-group">
+      <label for="industry-template">Templates</label>
+      <select id="industry-template" required>
+        <option value="">-- Select or Add a template --</option>
+      </select>
+      <button type="button" id="add-template-btn" class="btn btn-code" style="margin-top:8px;">Add New Template</button>
+      <button type="button" id="rename-template-btn" class="btn btn-code" style="margin-top:8px;">Rename Selected Template</button>
+    </div>
+    <div class="form-group" id="template-name-group" style="display:none;">
+      <label id="template-name-label" for="template-name">Template Name</label>
+      <input id="template-name" type="text" placeholder="Enter template name">
+      <button type="button" id="template-name-save" class="btn btn-code">Save</button>
+    </div>
+    <div class="form-group">
+      <label for="industry-product">Product Name</label>
+      <input id="industry-product" type="text" required placeholder="Enter product name (e.g., lip gloss, phone)">
+    </div>
+    <button type="submit" class="btn" id="save-industry-btn">Save Your Changes</button>
+    <div id="create-account-msg" class="message" style="display: none;"></div>
+  </form>
+  <div id="generated-code" class="code-display hidden">
+    Industry Code: <span id="industry-code"></span>
+    <button onclick="copyCode()">Copy</button>
+  </div>
+</div>
       
       <!-- Template Page -->
       <div id="template-page" class="controls">
@@ -1435,5 +1445,105 @@
       });
     });
   </script>
+// === TEMPLATE MANAGEMENT LOGIC (Master Only) ===
+let industryTemplates = [];
+let selectedTemplateIdx = -1;
+
+function updateTemplateListUI() {
+  const sel = document.getElementById('industry-template');
+  if (!sel) return;
+  sel.innerHTML = '';
+  industryTemplates.forEach((tpl, i) => {
+    const opt = document.createElement('option');
+    opt.value = i;
+    opt.textContent = tpl.name;
+    sel.appendChild(opt);
+  });
+  const addOpt = document.createElement('option');
+  addOpt.value = '';
+  addOpt.textContent = '-- Add new template --';
+  sel.appendChild(addOpt);
+  sel.value = selectedTemplateIdx >= 0 ? String(selectedTemplateIdx) : '';
+}
+
+function showTemplateNameInput(show, rename=false) {
+  let el = document.getElementById('template-name-group');
+  if (!el) return;
+  el.style.display = show ? 'block' : 'none';
+  document.getElementById('template-name-label').textContent = rename ? 'Rename Template Name' : 'New Template Name';
+  document.getElementById('template-name-save').textContent = rename ? 'Rename' : 'Add';
+}
+
+function setupCreateAccountMasterUI() {
+  industryTemplates = [];
+  selectedTemplateIdx = -1;
+  updateTemplateListUI();
+  showElement('create-account-link');
+  document.getElementById('add-template-btn').onclick = function() {
+    showTemplateNameInput(true, false);
+    document.getElementById('template-name').value = '';
+  };
+  document.getElementById('rename-template-btn').onclick = function() {
+    if (selectedTemplateIdx < 0) {
+      showMessage('create-account-msg', 'Select a template first.', 'error');
+      return;
+    }
+    showTemplateNameInput(true, true);
+    document.getElementById('template-name').value = industryTemplates[selectedTemplateIdx].name;
+  };
+  document.getElementById('template-name-save').onclick = function() {
+    const val = document.getElementById('template-name').value.trim();
+    if (!val) return;
+    if (document.getElementById('template-name-save').textContent === 'Rename' && selectedTemplateIdx >= 0) {
+      industryTemplates[selectedTemplateIdx].name = val;
+    } else {
+      industryTemplates.push({ name: val });
+      selectedTemplateIdx = industryTemplates.length - 1;
+    }
+    updateTemplateListUI();
+    showTemplateNameInput(false);
+  };
+  document.getElementById('industry-template').onchange = function() {
+    if (this.value === '') {
+      showTemplateNameInput(true, false);
+    } else {
+      selectedTemplateIdx = parseInt(this.value, 10);
+      showTemplateNameInput(false);
+    }
+  };
+  document.getElementById('create-account-form').onsubmit = async function(e) {
+    e.preventDefault();
+    if (userRole !== 'master') return;
+    const industryName = document.getElementById('industry-name').value.trim();
+    const productName = document.getElementById('industry-product').value.trim();
+    if (!industryName || !productName || industryTemplates.length === 0 || selectedTemplateIdx < 0) {
+      showMessage('create-account-msg', 'Enter all fields, add/select a template.', 'error');
+      return;
+    }
+    const selectedTemplate = industryTemplates[selectedTemplateIdx];
+    const code = Math.random().toString(36).substr(2, 7).toUpperCase();
+    await db.collection('industryCodes').doc(code).set({
+      industry: industryName,
+      templates: industryTemplates,
+      template: selectedTemplate,
+      productName: productName,
+      createdAt: firebase.firestore.FieldValue.serverTimestamp()
+    });
+    document.getElementById('industry-code').textContent = code;
+    showElement('generated-code');
+    showMessage('create-account-msg', 'Industry and templates saved! Share code with users.', 'success');
+  };
+}
+
+// Patch or extend your checkUserRole so master sees the Template Management page
+const origCheckUserRole = typeof checkUserRole === "function" ? checkUserRole : undefined;
+checkUserRole = async function() {
+  if (currentUser && currentUser.email === 'langtechgroup5@gmail.com') {
+    userRole = 'master';
+    setupCreateAccountMasterUI();
+    return;
+  }
+  if (typeof origCheckUserRole === "function") await origCheckUserRole();
+};
 </body>
 </html>
